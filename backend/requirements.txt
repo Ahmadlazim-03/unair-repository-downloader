@@ -6,3 +6,7 @@ socksio==1.0.0
 beautifulsoup4==4.14.3
 PyMuPDF==1.28.2
 Pillow==12.3.0
+# WireGuard keypair generation for the eduVPN API
+cryptography==50.0.1
+# Native desktop window (WebView2 on Windows)
+pywebview==6.2.1

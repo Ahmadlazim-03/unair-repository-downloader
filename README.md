@@ -1,80 +1,113 @@
 # Arsip — UNAIR Repository to PDF
 
-Web all-in-one untuk menyusun halaman pembaca repository UNAIR menjadi satu PDF. **Tanpa instal aplikasi VPN** — semua ditangani server.
-
-## Arsitektur
+Aplikasi desktop Windows untuk menjelajahi katalog repository UNAIR dan menyimpan satu
+dokumen yang berhak Anda akses menjadi satu PDF. Berjalan sepenuhnya di komputer sendiri:
+tidak ada server perantara, dan kredensial tidak pernah meninggalkan mesin Anda.
 
 ```text
-Browser → React/Vite + FastAPI dalam satu container Render
-          ├─ login portal eduVPN otomatis (wireproxy)
-          ├─ login OPAC dan akses halaman
-          └─ validasi semua gambar → PDF → unduhan
+Jendela aplikasi (WebView2) → FastAPI di 127.0.0.1 → tunnel WireGuard userspace → ir.unair.ac.id
 ```
 
-User cukup buka web, isi URL + kredensial kampus, klik Buat PDF. Server menangani VPN, download, dan penyusunan PDF.
+VPN kampus dinyalakan oleh aplikasi memakai akun eduVPN pengguna sendiri, lewat Wireproxy
+yang berjalan di ruang pengguna — tanpa driver TUN, tanpa hak administrator, dan tanpa
+memasang klien eduVPN.
 
-## Deploy
+## Alur
 
-### Render (frontend dan backend)
-1. Masuk ke Render CLI (`render login`) dan pilih workspace (`render workspace set`).
-2. Pastikan akun Render mengizinkan pembuatan Web Service. Akun ini menerima respons `402 Payment information is required` saat mencoba membuat layanan paket `free` pada 2026-09-23. Metode pembayaran harus diatur sendiri di [Render Billing](https://dashboard.render.com/billing); jangan memasukkan data kartu ke repo atau chat.
-3. Jalankan `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-render.ps1` dari root proyek. Script membuat satu Web Service Docker paket Free di region Singapore, mengatur `VPN_MODE=portal`, health check `/health`, dan menyimpan kode akses acak di `.runtime/render-app-key.txt` yang tidak masuk Git.
-4. Setelah URL Render aktif, jalankan `scripts/check-production.py --api https://NAMA-LAYANAN.onrender.com --url URL_KATALOG --expected-pages JUMLAH_HALAMAN` dengan Python dari `.venv` untuk memverifikasi akses VPN, login katalog, PDF, dan cleanup secara nyata.
+1. Buka Arsip dari Start Menu.
+2. Masukkan NIM dan password repository.
+3. Jendela eduVPN muncul di dalam aplikasi, terisi sendiri. Tekan **Approve** sekali.
+4. Jelajahi **fakultas → program studi**, atau gunakan **Cari katalog** untuk seluruh koleksi.
+5. Pilih dokumen, lalu **Simpan PDF**. File ditulis ke `Downloads\Arsip\`.
 
-Image Docker membangun React/Vite, lalu FastAPI menyajikan frontend dan API pada satu origin. URL `onrender.com` tidak memiliki masa kedaluwarsa satu jam seperti URL Back4App yang dipakai sebelumnya. Paket Free [tidur setelah 15 menit tanpa trafik](https://render.com/docs/free), sehingga kunjungan pertama dapat menunggu sekitar satu menit. Penyimpanan lokal container bersifat sementara; hasil PDF proyek ini memang dihapus setelah 30 menit. Backend membutuhkan UDP keluar ke endpoint VPN kampus. Startup Wireproxy saja belum membuktikan handshake VPN berhasil; langkah 4 wajib sebelum layanan dianggap siap.
+Persetujuan eduVPN disimpan sebagai token, jadi langkah 3 tidak berulang di pemakaian
+berikutnya. Satu dokumen diproses per waktu; tidak ada mode unduh massal.
 
-### Lokal (Windows)
-Prasyarat: Node.js 22+, Python 3.11+, VPN UNAIR aktif.
+## Membangun
 
 ```powershell
-.\scripts\install.ps1
-.\scripts\start-local.ps1
+.\scripts\build-app.ps1
 ```
 
-## Pemeriksaan dan perbaikan Wireproxy
+Menghasilkan `release\Arsip\Arsip.exe` dan `release\Arsip-Setup.exe`. Script mengunduh
+Wireproxy (dipin SHA-256), membangun frontend, membundel semuanya dengan PyInstaller, lalu
+mengemasnya dengan Inno Setup. Prasyarat di mesin pembangun: Python 3.11+, Node 22+, dan
+Inno Setup (`winget install JRSoftware.InnoSetup`). Penerima installer tidak membutuhkan
+satu pun dari itu.
 
-Versi ini ditandai dengan `"revision":"repository-tls-4"` dan `"wireproxy_version":"1.1.3"` pada `/health`. Jika field ini belum muncul, periksa apakah Render sudah membangun commit terbaru dari branch `main`.
+Installer memasang per-user (tanpa hak admin), membuat pintasan Start Menu dan Desktop,
+dan menghapus token eduVPN saat di-uninstall. Karena tidak bertanda tangan digital,
+Windows menampilkan *"Windows protected your PC"* → **More info** → **Run anyway**.
 
-Uji langsung 2026-09-23 menemukan rantai HTTPS repository yang tidak cocok: leaf `*.unair.ac.id` diterbitkan Sectigo DV R36, tetapi server mengirim intermediate lama. Aplikasi melengkapi issuer R36 resmi, menggunakan root certifi, dan tetap memverifikasi hostname, tanggal, serta rantai lengkap ke root terpercaya. Detail sumber dan hash ada di `backend/certs/README.md`. Endpoint login modal INLISLite juga diarahkan ke `/opac/site/loginanggota`, sesuai alur AJAX situs. Profil TCP yang membutuhkan ProxyGuard tidak ditawarkan sebagai profil Wireproxy UDP.
+Untuk menjalankan dari kode sumber: `.\scripts\install.ps1` lalu `.\scripts\start-local.ps1`.
 
-Untuk memeriksa produksi secara nyata, gunakan `scripts/check-production.py --api URL_RENDER --url URL_KATALOG --expected-pages 93` dengan Python dari `.venv`. Skrip meminta kredensial tanpa menampilkannya, login ke backend, menunggu PDF, memverifikasi jumlah/gambar setiap halaman dan cleanup, menyimpan PDF serta laporan tanpa kredensial di `.runtime`, lalu menghapus hasil uji dari server. Parameter jumlah halaman harus sesuai dokumen yang diuji.
+## Perilaku eduVPN dan katalog yang perlu diketahui
 
-Hasil uji nyata Back4App pada 2026-09-23, revisi `repository-tls-4`: login portal, tunnel UDP, login katalog, pengambilan halaman, penyusunan dan unduhan PDF berhasil. Dokumen contoh memiliki 93 halaman / 18.707.971 byte; proses selesai dalam 82,8 detik tanpa peringatan cleanup. Ke-93 gambar halaman unik dan cocok berurutan dengan hasil lokal. Laporan dan PDF tersimpan lokal di `.runtime/production-verified.json` / `.runtime/production-verified.pdf` (tidak masuk Git). Hasil ini membuktikan alur dokumen tersebut; masa aktif hosting tetap mengikuti paket/deployment operator.
+Temuan berikut berasal dari pengujian langsung dan menentukan desain aplikasi ini.
 
-Wireproxy 1.0.8 menerapkan aturan Landlock saat startup Linux yang dapat gagal jika path seperti `/dev/log` tidak ada pada image minimal. Pemeriksaan `--version` dan `--configtest` tidak menjalankan tahap tersebut. Rilis 1.1.3 memakai `IgnoreIfMissing()` pada aturan path tersebut ([kode upstream](https://github.com/windtf/wireproxy/blob/v1.1.3/cmd/wireproxy/main.go)); isolasi container dan Landlock tetap aktif.
+**Persetujuan eduVPN tidak diotomasi, dan itu disengaja.** Halaman consent portal menyatakan
+sendiri bahwa ia ada *"to prevent malicious applications from silently establishing a VPN
+connection on your behalf"*. Aplikasi ini menyiapkan URL otorisasi dan menampilkannya di
+jendelanya sendiri, lalu melanjutkan setelah pengguna menekan Approve. Form login portal
+diisi otomatis agar tidak perlu mengetik dua kali — pengisian hanya dilakukan bila URL
+jendela benar-benar berasal dari `https://eduvpn.unair.ac.id/`.
 
-Image sekarang menjalankan `python -m backend.vpn_selftest` ketika build dan sebelum API dijalankan. Tes ini memulai SOCKS5 menggunakan key sementara dan endpoint localhost, lalu membersihkannya. Pesan sukses: `Wireproxy runtime self-test passed (SOCKS5 and cleanup).` Ini memverifikasi startup pada host yang menjalankan container, belum memverifikasi handshake dengan VPN kampus. Workflow GitHub Actions juga membangun image Linux dan menjalankan tes di dalamnya.
+**Tiga detail OAuth yang masing-masing menggagalkan penyambungan.** `redirect_uri` harus
+tepat berpath `/callback`; `prefer_tcp` hanya menerima `yes`/`no`; dan kode otorisasi
+sekali-pakai dan berumur pendek, sehingga callback harus menebusnya seketika lalu
+menyambung di thread terpisah — kalau tidak, WebView mengulang navigasi dan kode terpakai
+dua kali.
 
-Error runtime menampilkan bagian akhir output Wireproxy setelah key base64/hex dan nilai kolom sensitif disamarkan. Jika startup masih gagal, bagian `Detail:` membedakan masalah path Linux, izin platform, dan resource. Peringatan build `debconf: delaying package configuration, since apt-utils is not installed` tidak menunjukkan kegagalan Wireproxy.
+**Login repository tidak bisa dinilai dari balasannya.** `POST /opac/site/loginanggota`
+mengembalikan teks `No Anggota / Password Salah` untuk kredensial yang **benar maupun salah**,
+dan `/opac/site/login` tetap menyajikan modal login meski sesi sudah terautentikasi. Penanda
+yang sahih hanya cookie `_keanggotaanUser`.
 
-Portal eduVPN mengarahkan penghapusan ke `home#active-configurations`. HTTP client membuang fragment tersebut sebelum request, sambil tetap memvalidasi HTTPS dan hostname. Cleanup memilih formulir `delete_config`/`deleteConfig` secara eksplisit, menghapus hanya konfigurasi sesi sendiri, dan memastikan namanya sudah hilang dari daftar aktif. Peringatan cleanup berarti penghapusan belum bisa dikonfirmasi; bukan bukti bahwa VPN atau penyusunan PDF gagal.
+**Pencarian menyimpan state di sisi server.** OPAC menyimpan satu result set per cookie jar:
+session yang belum meminta `page=1` menjawab halaman dalam dengan baris halaman 1, dan
+session yang querynya berganti melaporkan jumlah hasil query sebelumnya. `catalog.Searcher`
+memakai satu session per query, selalu di-prime di `page=1`.
 
-Setelah memperbarui kode, rebuild/redeploy layanan Render agar frontend dan backend diperbarui bersama. Render menyediakan `PORT` (umumnya `10000`); Docker Compose lokal memakai `8787` dengan `PORT=8787`.
+**Daftar per program studi bersifat lengkap.** `view-faculty-result-indexing?prodiId=`
+mengembalikan seluruh koleksi program studi dalam satu halaman — diverifikasi sampai
+1624 baris (~770 KB). Endpoint ini mengabaikan `page`/`limit`/`offset`.
 
-- `/health` sekarang menyertakan `vpn_engine`, `wireproxy_available`, dan `message`. Pada mode portal, binary yang tidak ditemukan menghasilkan status `vpn_unavailable`.
-- DNS dari portal dapat berisi alamat IP sekaligus domain pencarian. Wireproxy hanya menerima IP untuk kolom DNS; converter menyaring domain pencarian tersebut. Format keepalive memakai `PersistentKeepalive`, mengikuti [parser Wireproxy 1.1.3](https://github.com/windtf/wireproxy/blob/v1.1.3/config.go).
-- Konfigurasi diuji dengan `wireproxy -n` sebelum dijalankan. SOCKS5 memakai port kosong dan diuji dengan handshake SOCKS5. Output proses dibaca terus agar pipe tidak penuh saat unduhan panjang.
-- Pesan kegagalan membedakan validasi konfigurasi, startup, DNS endpoint, dan penolakan izin platform. Log tidak menyalin konfigurasi, key, atau password.
-- Baris `INFO: Application startup complete` / `Uvicorn running ...` adalah startup normal, meskipun dashboard menampilkannya dalam kategori error karena berasal dari stderr.
-- Konfigurasi VPN akun lain tidak dihapus otomatis ketika kuota portal penuh. Hanya konfigurasi yang dibuat oleh proses ini yang dibersihkan.
+**Halaman detail memuat HTML cacat**: sel `Penerbitan` mengandung `<tr>` bersarang tanpa
+`<table>` pembungkus, sehingga `get_text()` polos menyerap Subjek dan Bahasa.
 
-Jalankan pemeriksaan backend dan frontend:
+## Sertifikat HTTPS
+
+Rantai HTTPS repository tidak konsisten: leaf `*.unair.ac.id` diterbitkan Sectigo DV R36,
+tetapi server mengirim intermediate lama. Aplikasi melengkapi issuer R36 resmi dan memakai
+root certifi, sambil tetap memverifikasi hostname, tanggal, dan rantai penuh ke root
+terpercaya — `VERIFY_X509_PARTIAL_CHAIN` tetap dimatikan. Detail di `backend/certs/README.md`.
+
+## Pengujian
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 npm.cmd run build
 ```
 
-Untuk menguji dengan binary Wireproxy asli, pasang rilis resmi 1.1.3 dan atur `WIREPROXY_BIN` ke path executable sebelum menjalankan tests. Tiga pengujian binary akan dilewati jika binary tidak tersedia. Pengujian memakai key dummy dan endpoint localhost: tidak membutuhkan kredensial kampus. Pengujian ini mencakup reproduksi DNS yang ditolak, validasi konfigurasi, startup SOCKS5, dua tunnel bersamaan, serta penghapusan file sementara. Tes API memeriksa alur sampai unduhan PDF dengan respons repository simulasi.
+37 tes, tanpa memerlukan kredensial kampus maupun koneksi VPN. Mencakup parser katalog
+(termasuk HTML cacat di atas), kontrak priming paginasi, penilaian login lewat cookie,
+penolakan URL lintas host, batas ukuran respons, kegagalan halaman yang membatalkan seluruh
+PDF, gating autentikasi, penolakan origin asing, penulisan file ke disk beserta penomoran
+anti-tabrakan, dan pesan galat yang tidak membocorkan password.
 
-Verifikasi langsung koneksi VPN kampus dan unduhan dari Render tetap perlu dilakukan setelah deploy, menggunakan akun yang berhak mengakses dokumen. Pengujian lokal atau Back4App tidak membuktikan akses UDP dari jaringan Render.
+## Keamanan dan batasan
 
-## Keamanan
-- Kredensial hanya dipakai dalam memori untuk login, tidak disimpan ke disk/database.
-- Konfigurasi WireGuard sementara berisi key VPN; disimpan dengan izin terbatas dan dihapus setelah proses selesai. Binary dipasang saat build, bukan diunduh ketika user mengirim kredensial.
-- URL dibatasi ke `ir.unair.ac.id` dan `eduvpn.unair.ac.id`.
-- Hasil otomatis dihapus setelah 30 menit.
-- Salinan PDF permanen dinonaktifkan secara default. Jika operator mengatur `OUTPUT_DIR`, salinan di folder itu perlu dikelola sendiri dan tidak mengikuti masa simpan sementara.
-- PDF gambar, bukan PDF asli.
+- Server hanya mengikat `127.0.0.1`; permintaan dengan `Origin` selain loopback ditolak `403`.
+- Password disimpan di memori proses saja, tidak pernah ditulis ke disk, log, atau pesan galat.
+- Token eduVPN disimpan di `%LOCALAPPDATA%\Arsip` dengan izin owner-only, dihapus saat
+  menekan Keluar maupun saat aplikasi di-uninstall.
+- Konfigurasi WireGuard dibangun ulang dari field tervalidasi; hook, rute default, dan
+  perubahan DNS dari portal tidak pernah ikut. Private key dibuat lokal dan tidak pernah dikirim.
+- Menutup aplikasi menurunkan tunnel dan melepas peer di server eduVPN.
+- Akses dibatasi ke `ir.unair.ac.id`; redirect divalidasi sebelum cookie atau data form dikirim.
+- Jika satu halaman gagal diambil, proses berhenti tanpa menerbitkan PDF yang kurang lengkap.
+- Hasil berupa PDF gambar mengikuti resolusi pembaca (~724×1024 px), bukan PDF asli; teksnya
+  belum dapat dicari.
 
-Proyek independen, tidak berafiliasi dengan UNAIR.
+Gunakan hanya untuk dokumen yang memang berhak Anda akses dan simpan. Proyek independen,
+tidak berafiliasi dengan Universitas Airlangga.

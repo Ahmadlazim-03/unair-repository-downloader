@@ -7,10 +7,14 @@ dist/
 __pycache__/
 *.pyc
 *.tsbuildinfo
-.vercel/
 .runtime/
 artifacts/
 *.pdf
 *.conf
 *.ovpn
 *.log
+
+# packaged builds
+build/
+release/
+*.spec

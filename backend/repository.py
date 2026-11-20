@@ -12,8 +12,9 @@ import pymupdf
 from bs4 import BeautifulSoup
 from PIL import Image
 
+from .paths import resource
+
 REPO = "https://ir.unair.ac.id"
-VPN = "https://eduvpn.unair.ac.id/vpn-user-portal/"
 
 
 def tls_context(host):
@@ -22,13 +23,14 @@ def tls_context(host):
         # The repository serves an unrelated older intermediate certificate.
         # Supply the actual public issuer; still require a complete trusted-root
         # chain, valid dates, and matching hostname (never allow partial chains).
-        context.load_verify_locations(cafile=str(Path(__file__).parent / "certs" / "sectigo-dv-r36.pem"))
+        context.load_verify_locations(cafile=str(resource("backend", "certs", "sectigo-dv-r36.pem")))
     context.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
     return context
 
 
-def connection_error(exc, via_vpn=False):
-    stage = "repository melalui VPN" if via_vpn else "layanan kampus"
+def connection_error(exc):
+    # Every request now travels over the user's own campus VPN connection.
+    stage = "layanan kampus"
     cause = exc
     while cause is not None:
         if isinstance(cause, ssl.SSLCertVerificationError):
@@ -36,8 +38,6 @@ def connection_error(exc, via_vpn=False):
         cause = cause.__cause__
     if "CERTIFICATE_VERIFY_FAILED" in str(exc):
         return f"Verifikasi sertifikat HTTPS {stage} gagal. Periksa rantai sertifikat dan waktu server."
-    if isinstance(exc, httpx.ProxyError):
-        return "Proxy VPN menolak koneksi repository. Periksa handshake VPN, DNS dan rute profil."
     if isinstance(exc, httpx.ConnectTimeout):
         return f"Koneksi ke {stage} timeout sebelum HTTPS tersambung."
     if isinstance(exc, httpx.ReadTimeout):
@@ -149,35 +149,87 @@ def viewer_links(soup, base):
     return list(dict.fromkeys(safe_url(x) for x in candidates))
 
 
+# Set only once a member session is authenticated; the anonymous session gets
+# keanggotaanSession and _OpacInlislite but never this one.
+MEMBER_COOKIE = "_keanggotaanUser"
+
+
+def document_title(soup):
+    """The catalogue's own title row; <title> is the same OPAC banner on every page."""
+    table = soup.select_one("table.table-striped")
+    if table is not None:
+        for row in table.find_all("tr"):
+            cells = row.find_all("td", recursive=False)
+            if len(cells) >= 2 and cells[0].get_text(" ", strip=True).lower() == "judul":
+                value = re.sub(r"\s+", " ", cells[1].get_text(" ")).strip()
+                if value:
+                    return value
+    return soup.title.get_text(" ", strip=True) if soup.title else "Dokumen repository UNAIR"
+
+
+def detail_url(catalog_id: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}", catalog_id or ""):
+        raise UserError("Kode katalog tidak valid.")
+    return f"{REPO}/opac/detail-opac?id={catalog_id}"
+
+
+def login_form(session, soup=None):
+    """The member login form, either from the current page or the modal endpoint."""
+    form = soup.select_one("form#login-anggota") if soup else None
+    if form is None:
+        body, _, _ = session.get(REPO + "/opac/site/login",
+                                 headers={"X-Requested-With": "XMLHttpRequest"})
+        form = BeautifulSoup(body, "html.parser").select_one("form#login-anggota")
+    return form
+
+
+def submit_login(session, form, username, password):
+    fields = hidden_fields(form)
+    fields.update({"LoginKeanggotaanForm[noanggota]": username,
+                   "LoginKeanggotaanForm[password]": password})
+    action = safe_url(urljoin(REPO, form.get("action") or "/opac/site/loginanggota"))
+    # INLISLite's modal action renders the form; the site's JavaScript submits
+    # credentials to loginanggota. Posting to /site/login only redisplays it.
+    if urlsplit(action).path == "/opac/site/login":
+        action = REPO + "/opac/site/loginanggota"
+    body, _, _ = session.request("POST", action, data=fields,
+                                 headers={"X-Requested-With": "XMLHttpRequest"})
+    return body
+
+
+def login(session, username, password):
+    """Authenticate a member session so reader links become available."""
+    if not username or not password:
+        raise UserError("Isi NIM dan password repository.")
+    form = login_form(session)
+    if form is None:
+        raise UserError("Form login repository tidak ditemukan. Pastikan VPN kampus aktif.")
+    submit_login(session, form, username, password)
+    # Neither response body can be trusted here: /opac/site/login keeps serving
+    # the modal when already signed in, and /opac/site/loginanggota answers the
+    # literal text "No Anggota / Password Salah" even on a successful login.
+    # Verified against the live site: only the member cookie tells them apart.
+    if not session.client.cookies.get(MEMBER_COOKIE):
+        raise UserError("Login repository ditolak. Periksa NIM dan password kampus.")
+    return True
+
+
 def resolve_viewer(session, url, username, password):
     input_url(url)
     soup, final = session.html(url)
-    title = soup.title.get_text(" ", strip=True) if soup.title else "Dokumen repository UNAIR"
+    title = document_title(soup)
     if "/uploaded_files/" in final:
         return final, title
     links = viewer_links(soup, final)
     if not links:
         if not username or not password:
             raise UserError("Detail katalog memerlukan login. Isi NIM dan password repository.")
-        csrf = soup.select_one('meta[name="csrf-token"]')
-        headers = {"X-CSRF-Token": csrf.get("content", "")} if csrf else {}
-        form = soup.select_one("form#login-anggota")
-        if form is None:
-            body, _, _ = session.get(REPO + "/opac/site/login", headers=headers)
-            form = BeautifulSoup(body, "html.parser").select_one("form#login-anggota")
+        form = login_form(session, soup)
         if form is None:
             raise UserError("Form login repository berubah atau VPN belum terhubung.")
-        fields = hidden_fields(form)
-        fields.update({"LoginKeanggotaanForm[noanggota]": username,
-                       "LoginKeanggotaanForm[password]": password})
-        action = safe_url(urljoin(REPO, form.get("action") or "/opac/site/loginanggota"))
-        # INLISLite's modal action renders the form; the site's JavaScript submits
-        # credentials to loginanggota. Posting to /site/login only redisplays it.
-        if urlsplit(action).path == "/opac/site/login":
-            action = REPO + "/opac/site/loginanggota"
-        headers["X-Requested-With"] = "XMLHttpRequest"
-        session.request("POST", action, data=fields, headers=headers)
+        submit_login(session, form, username, password)
         soup, final = session.html(url)
+        title = document_title(soup)
         links = viewer_links(soup, final)
         if not links:
             raise UserError("Login belum membuka tautan Baca Online. Periksa kredensial; jika perlu gunakan URL pembaca setelah login resmi.")

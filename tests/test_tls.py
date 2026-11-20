@@ -10,7 +10,7 @@ from backend.repository import tls_context, connection_error
 
 class TLSTests(unittest.TestCase):
     def test_repository_still_requires_hostname_and_full_trusted_chain(self):
-        for host in ('ir.unair.ac.id', 'eduvpn.unair.ac.id'):
+        for host in ('ir.unair.ac.id', 'example.invalid'):
             context = tls_context(host)
             self.assertTrue(context.check_hostname)
             self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
@@ -24,12 +24,12 @@ class TLSTests(unittest.TestCase):
     def test_transport_errors_are_distinguished_without_echoing_credentials(self):
         cases = [
             (httpx.ConnectError('[SSL: CERTIFICATE_VERIFY_FAILED] password=secret'), 'sertifikat'),
-            (httpx.ProxyError('password=secret'), 'Proxy VPN'),
             (httpx.ConnectTimeout('password=secret'), 'sebelum HTTPS'),
             (httpx.ReadTimeout('password=secret'), 'setelah koneksi'),
+            (httpx.ConnectError('password=secret'), 'gagal'),
         ]
         for exc, expected in cases:
-            message = connection_error(exc, via_vpn=True)
+            message = connection_error(exc)
             self.assertIn(expected, message)
             self.assertNotIn('secret', message)
 

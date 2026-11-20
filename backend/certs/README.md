@@ -9,7 +9,7 @@ intermediate. It contains no private key.
 - Valid through 2036-03-21.
 - Its signature/chain was verified with OpenSSL against the certifi public root bundle.
 
-Observed 2026-09-23 through an authenticated campus WireGuard connection:
+Observed 2026-09-23 over an authenticated campus VPN connection:
 `ir.unair.ac.id` served a `*.unair.ac.id` leaf issued by DV R36, together with the
 unrelated older Sectigo RSA Domain Validation Secure Server CA intermediate.
 Python/OpenSSL could not build the chain (`unable to get local issuer certificate`).

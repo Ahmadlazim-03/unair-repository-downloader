@@ -1,0 +1,47 @@
+Arsip - Repository UNAIR ke PDF
+===============================
+
+Aplikasi untuk menjelajahi katalog repository UNAIR dan menyimpan satu dokumen
+yang berhak Anda akses menjadi satu PDF. Berjalan sepenuhnya di laptop Anda.
+
+
+MEMASANG
+1. Jalankan Arsip-Setup.exe.
+2. Windows menampilkan "Windows protected your PC" karena installer ini tidak
+   bertanda tangan digital. Klik "More info" lalu "Run anyway".
+3. Ikuti proses pemasangan. Tidak perlu hak administrator.
+4. Selesai. Cari "Arsip" di Start Menu, atau pakai pintasan di Desktop.
+
+Tidak perlu memasang Python, Node.js, maupun aplikasi eduVPN.
+
+
+MEMAKAI
+1. Buka Arsip.
+2. Masukkan NIM dan password repository Anda.
+3. Sebuah jendela eduVPN terbuka dan mengisi login Anda sendiri.
+   Klik "Approve" satu kali untuk mengizinkan Arsip menyalakan VPN kampus.
+   Persetujuan ini disimpan, jadi tidak diminta lagi di pemakaian berikutnya.
+4. Jelajahi fakultas dan program studi, atau pakai tab "Cari katalog".
+5. Klik satu dokumen, lalu tekan "Simpan PDF".
+
+File tersimpan di:  Downloads\Arsip\
+Tombol "Buka folder" di aplikasi membuka lokasinya langsung.
+
+
+YANG PERLU DIKETAHUI
+- Aplikasi berjalan sepenuhnya di laptop Anda. Tidak ada server perantara dan
+  tidak ada data yang dikirim ke pihak ketiga.
+- NIM dan password hanya dipakai untuk login resmi ke portal kampus dan
+  repository. Password disimpan di memori saja dan hilang saat aplikasi ditutup.
+- VPN kampus dinyalakan oleh aplikasi memakai akun eduVPN Anda sendiri, dan
+  dimatikan lagi begitu aplikasi ditutup.
+- Hasil PDF berupa gambar halaman, bukan PDF asli, jadi teksnya belum bisa
+  dicari atau disalin.
+- Gunakan hanya untuk dokumen yang memang berhak Anda akses dan simpan.
+
+
+MENGHAPUS
+Settings > Apps > Installed apps > Arsip > Uninstall.
+
+
+Proyek independen, tidak berafiliasi dengan Universitas Airlangga.

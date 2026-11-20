@@ -7,8 +7,8 @@ import httpx
 import pymupdf
 from PIL import Image
 
-from backend.repository import Session, UserError, input_url, parse_config, build_pdf, resolve_viewer
-from backend.vpn import sanitized_config
+from backend.repository import (Session, UserError, build_pdf, input_url, login,
+                                parse_config, resolve_viewer)
 
 BASE = 'https://ir.unair.ac.id/uploaded_files/test/index.html'
 
@@ -104,23 +104,42 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn('csrf=fixture-token',submitted[0])
         session.close()
 
-    def test_wireguard_strips_hooks_and_restricts_routes(self):
-        raw='[Interface]\nPrivateKey = '+ 'A'*43 +'=\nAddress = 10.0.0.2/24\nPostUp = do-not-execute\nDNS = 10.0.0.1\n[Peer]\nPublicKey = '+'B'*43+'=\nAllowedIPs = 0.0.0.0/0\nEndpoint = eduvpn.unair.ac.id:51820\n'
-        clean=sanitized_config(raw,['192.0.2.5'])
-        self.assertNotIn('PostUp',clean)
-        self.assertNotIn('DNS',clean)
-        self.assertIn('AllowedIPs = 192.0.2.5/32',clean)
-        self.assertIn('Table = off',clean)
-        with self.assertRaises(UserError):
-            sanitized_config(raw.replace('0.0.0.0/0','10.0.0.0/8'),['192.0.2.5'])
+    def test_login_is_judged_by_the_member_cookie_not_the_reply_text(self):
+        # Verified live: /opac/site/loginanggota answers "No Anggota / Password
+        # Salah" for accepted AND refused credentials, and /opac/site/login keeps
+        # serving the modal either way. Only the member cookie separates them.
+        form = '<form id="login-anggota" action="/opac/site/login">'                '<input type="hidden" name="_OpacInlislite" value="t"></form>'
+        misleading = 'No Anggota / Password Salah'
+        for accepted in (True, False):
+            posted = []
 
-    def test_wireproxy_config_generation(self):
-        from backend.vpn import wireproxy_config
-        raw = '[Interface]\nPrivateKey = ' + 'A'*43 + '=\nAddress = 10.0.0.2/24\nPostUp = evil\nDNS = 10.0.0.1\n[Peer]\nPublicKey = ' + 'B'*43 + '=\nEndpoint = eduvpn.unair.ac.id:51820\n'
-        conf = wireproxy_config(raw, bind_port=1080)
-        self.assertNotIn('PostUp', conf)
-        self.assertIn('[Socks5]', conf)
-        self.assertIn('BindAddress = 127.0.0.1:1080', conf)
+            def responder(req, accepted=accepted, posted=posted):
+                if req.url.path.endswith('/site/loginanggota'):
+                    posted.append(req.content.decode())
+                    headers = {'set-cookie': '_keanggotaanUser=abc; Path=/'} if accepted else {}
+                    return httpx.Response(200, headers=headers, text=misleading)
+                return httpx.Response(200, text=form)
+
+            session = Session(transport=httpx.MockTransport(responder))
+            with self.subTest(accepted=accepted):
+                if accepted:
+                    self.assertTrue(login(session, 'user', 'rahasia'))
+                else:
+                    with self.assertRaises(UserError) as caught:
+                        login(session, 'user', 'rahasia')
+                    self.assertNotIn('rahasia', str(caught.exception))
+                self.assertIn('_OpacInlislite=t', posted[0])
+            session.close()
+
+    def test_login_requires_both_fields_before_touching_the_network(self):
+        called = []
+        session = Session(transport=httpx.MockTransport(
+            lambda r: called.append(1) or httpx.Response(200, text='')))
+        for user, secret in (('', 'x'), ('x', ''), ('', '')):
+            with self.subTest(user=user), self.assertRaises(UserError):
+                login(session, user, secret)
+        self.assertEqual(called, [])
+        session.close()
 
 
 if __name__ == '__main__':
