@@ -111,3 +111,9 @@ anti-tabrakan, dan pesan galat yang tidak membocorkan password.
 
 Gunakan hanya untuk dokumen yang memang berhak Anda akses dan simpan. Proyek independen,
 tidak berafiliasi dengan Universitas Airlangga.
+
+## Lisensi
+
+Kode sumber proyek ini dirilis dengan lisensi [MIT](LICENSE). Komponen pihak ketiga,
+seperti `vendor/wireproxy.exe`, tetap memakai lisensinya sendiri; lihat
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
